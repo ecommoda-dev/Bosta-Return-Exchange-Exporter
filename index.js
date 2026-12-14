@@ -1,7 +1,9 @@
 // ═══════════════════════════════════════════════════════════════
 // Bosta Return/Exchange Exporter — Worker v6.0.1
 // EcomModa Internal Tools
-// skills: worker-builder v3.7.0 · html-builder v6.2.0 · order-lifecycle v1.2.0 · constants v3.1.0 — 22-09-2026
+// skills: worker-builder v4.5.0 · html-builder v6.2.0 · order-lifecycle v1.18.0 · constants v6.4.0 — 14-12-2026
+// v6.1.0 (14-12-2026) — شكل صف `metafields_change` موحَّد: `metafieldKey = 'status_2_r_e'` (كان `custom.status_2_r_e`) + `newValue` + `workerTimestamp`
+//   (بلاغ ORDER-PRINTER-ZONE-REASSIGN-SOURCETOOL-ISSUE §7). القديم: `fix-bosta-exchange-export-mfshape.sql` (في ريبو Bosta-Orders-Upload — نفس sourceTool).
 // v6.0.1 (22-09-2026): fixed `check-log-values.mjs` (old copy missed the
 // `{ tool, type }` shorthand and silently passed with a partial view of the
 // registry) + added the Layer 5 dynamic-log-value guard (worker-builder
@@ -281,7 +283,7 @@
 // §CONSTANTS
 // ══════════════════════════════════════════════════════
 const TOOL_NAME = 'bosta_exchange_export';
-const WORKER_VERSION = '6.0.1';
+const WORKER_VERSION = '6.1.0';
 const SHOPIFY_API_VERSION = '2026-01';
 const LOG_EXPORT_MAX = 2000;
 
@@ -2893,8 +2895,11 @@ export default {
           valueBefore: order.s2Status || job.expectedStatus,
           valueAfter: job.nextStatus,
           notes: `status_2_r_e: ${order.s2Status || job.expectedStatus} → ${job.nextStatus} (via ${TOOL_NAME})`,
+          // v6.1.0 (14-12-2026): الشكل الموحّد (Rule 9 · order-lifecycle v1.18.0) — `metafieldKey` بدون `custom.` + `newValue` + `workerTimestamp`
           extra: {
-            metafieldKey: 'custom.status_2_r_e',
+            metafieldKey: 'status_2_r_e',
+            newValue: job.nextStatus,
+            workerTimestamp: new Date().toISOString(),
             sourceTool: TOOL_NAME,
             jobType: job.jobType,
           },
@@ -3151,7 +3156,8 @@ export default {
               valueBefore: order.s2Status || job.expectedStatus,
               valueAfter: job.nextStatus,
               notes: `status_2_r_e: ${order.s2Status || job.expectedStatus} → ${job.nextStatus} (via ${TOOL_NAME} upload_re)`,
-              extra: { metafieldKey: 'custom.status_2_r_e', sourceTool: TOOL_NAME, jobType: job.jobType },
+              extra: { metafieldKey: 'status_2_r_e', newValue: job.nextStatus, workerTimestamp: new Date().toISOString(),
+                       sourceTool: TOOL_NAME, jobType: job.jobType },   // v6.1.0 — الشكل الموحّد (Rule 9)
             })));
           } catch (e) {
             logged = false;
