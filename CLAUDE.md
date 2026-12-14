@@ -2,7 +2,7 @@
 
 # Bosta Return / Exchange Exporter (`Bosta-Return-Exchange-Exporter`)
 
-![version](https://img.shields.io/badge/version-v6.0.0-blue)
+![version](https://img.shields.io/badge/version-v6.1.0-blue)
 ![status](https://img.shields.io/badge/الحالة-قيد_التصفية-orange)
 
 > # 🔴 الأداة دي اتدمجت — التطوير بقى في مكان تاني
@@ -47,7 +47,7 @@
 
 **بتعمل إيه:** فحص أوردرات الاسترجاع/الاستبدال الجاهزة لبوسطة، و**رفعها على بوسطة مباشرةً بالـ API** (v6.0.0) — بتنشئ الشحنة وبتحدّث S2 (`custom.status_2_r_e`) في نفس النداء. تصدير Excel لسه موجود كخطة بديلة.
 **مين بيستخدمها:** المخزن
-**الإصدار:** Worker `v6.0.0` · الواجهة `v6.0.0`
+**الإصدار:** Worker `v6.1.0` · الواجهة `v6.0.0`
 
 ## الروابط
 
@@ -238,10 +238,12 @@ git show 91c6027~1:3.33.html
 |---|---|
 | ecommoda-worker-builder | v3.7.0 |
 | ecommoda-html-builder | v6.2.0 |
-| ecommoda-order-lifecycle | v1.2.0 |
+| ecommoda-order-lifecycle | v1.18.0 (Rule 9 — شكل صف `metafields_change`؛ باقي الكود على v1.2.0) |
 | ecommoda-constants | v3.1.0 |
 
-آخر مطابقة: 22-09-2026 · `index.js` v6.0.1 · `index.html` v5.5.0
+آخر مطابقة: 14-12-2026 · `index.js` v6.1.0 · `index.html` v5.5.0
+✅ **v6.1.0 (14-12-2026) — شكل صف `metafields_change` موحَّد** (بلاغ ORDER-PRINTER-ZONE-REASSIGN-SOURCETOOL-ISSUE §7): `extra = { metafieldKey: 'status_2_r_e', newValue, workerTimestamp, sourceTool: 'bosta_exchange_export', jobType }`
+(كان `metafieldKey = 'custom.status_2_r_e'` ومن غير `newValue`). تعديل شكل صف بس — باقي بصمة المهارات فوق **ما اتراجعش** (بند «بصمة متأخرة» تحت لسه قايم). آخر صف من الأداة دي في D1 كان 13-09-2026 (من 15-09 الصفوف بتيجي من `Bosta-Orders-Upload` بنفس `sourceTool`)، والتصحيح للصفوف القديمة في `fix-bosta-exchange-export-mfshape.sql` بريبو `Bosta-Orders-Upload`.
 🔴 البصمة دي **ما اتحدّثتش** في v5.5.0/v5.6.0 ولا في v6.0.0 — راجع «مسائل مفتوحة».
 v6.0.0 اتكتب على `bosta-api-helper` v1.1.0 (Step 8 كاملة) و`worker-builder`
 v3.0.0 **للبنود اللي لمسها بس** (5A ④ · ⑩ · ⑪ · ⑫ · ⑬ · ⑭) — مش مراجعة كاملة.
