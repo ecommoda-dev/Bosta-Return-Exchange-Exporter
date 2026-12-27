@@ -1,7 +1,9 @@
 // ═══════════════════════════════════════════════════════════════
-// Bosta Return/Exchange Exporter — Worker v6.0.1
+// Bosta Return/Exchange Exporter — Worker v6.2.0
 // EcomModa Internal Tools
-// skills: worker-builder v4.5.0 · html-builder v6.2.0 · order-lifecycle v1.18.0 · constants v6.4.0 — 14-12-2026
+// skills: worker-builder v4.5.0 · html-builder v6.2.0 · order-lifecycle v1.18.0 · constants v6.5.0 · shopify-graphql-helper v3.4.0 — 27-12-2026
+// v6.2.0 (27-12-2026) — ترقية Shopify Admin API 2026-01 → 2026-10 (`SHOPIFY_API_VERSION` بس). كل مستندات GraphQL (6) اتأكدت على schema 2026-10
+//   بلا تعديل (`exchangeLineItems.lineItems` متنقل من قبل) · فلتر الاكتشاف (status_2_r_e + courier) اتجرّب قراءة حية.
 // v6.1.0 (14-12-2026) — شكل صف `metafields_change` موحَّد: `metafieldKey = 'status_2_r_e'` (كان `custom.status_2_r_e`) + `newValue` + `workerTimestamp`
 //   (بلاغ ORDER-PRINTER-ZONE-REASSIGN-SOURCETOOL-ISSUE §7). القديم: `fix-bosta-exchange-export-mfshape.sql` (في ريبو Bosta-Orders-Upload — نفس sourceTool).
 // v6.0.1 (22-09-2026): fixed `check-log-values.mjs` (old copy missed the
@@ -283,8 +285,8 @@
 // §CONSTANTS
 // ══════════════════════════════════════════════════════
 const TOOL_NAME = 'bosta_exchange_export';
-const WORKER_VERSION = '6.1.0';
-const SHOPIFY_API_VERSION = '2026-01';
+const WORKER_VERSION = '6.2.0';
+const SHOPIFY_API_VERSION = '2026-10';
 const LOG_EXPORT_MAX = 2000;
 
 const STATUS_BY_JOB = {
