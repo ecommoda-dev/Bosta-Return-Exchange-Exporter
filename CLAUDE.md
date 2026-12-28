@@ -47,7 +47,7 @@
 
 **بتعمل إيه:** فحص أوردرات الاسترجاع/الاستبدال الجاهزة لبوسطة، و**رفعها على بوسطة مباشرةً بالـ API** (v6.0.0) — بتنشئ الشحنة وبتحدّث S2 (`custom.status_2_r_e`) في نفس النداء. تصدير Excel لسه موجود كخطة بديلة.
 **مين بيستخدمها:** المخزن
-**الإصدار:** Worker `v6.2.0` · الواجهة `v6.0.0`
+**الإصدار:** Worker `v6.3.0` · الواجهة `v6.0.0`
 
 ## الروابط
 
@@ -67,11 +67,11 @@
 | `record_export` | يسجّل عملية تصدير Excel (بيتمنع لو فيه تكرار من غير `allowRepeat`) — بيخزّن `cycleName`/`cycleCreatedAt` في `extra` (v5.3.0) |
 | `confirm_upload` | بيفحص دورات الاسترجاع من شوبيفاي الأول ويرفض بـ `409 CYCLE_BLOCKED` قبل أي كتابة (v5.2.0) — والرفض بيتسجّل في D1 كـ `cycle_block` مع `logged` في الرد (v5.4.0). بعدين يكتب S2 الجديد (`In-Return` للاسترجاع · `Ready` للاستبدال) + وقت التحديث، ويتحقق مباشرة من شوبيفاي |
 | `record_manual_confirmation` | **غير مستخدم من الواجهة الحالية** (v4.0.0 دمجت خطوتين الاستبدال في `confirm_upload`) — الكود سايبه موجود لو احتاجوه تاني |
-| `get_logs` / `get_logs_count` / `get_logs_export` | سجل العمليات — فلاتر multi-select (`employees`/`types` CSV) + `search`، موحّدة بين التلاتة عبر `buildLogFilterSQL`. `get_logs_export` بيرجّع `cap`/`total`/`truncated` كمان (v5.0.0) |
+| `get_logs` / `get_logs_count` / `get_logs_export` | سجل العمليات — فلاتر multi-select (`employees`/`types` CSV) + `search`، موحّدة بين التلاتة عبر `buildLogFilterSQL`. `get_logs_export` بيرجّع `cap`/`total`/`truncated` كمان (v5.0.0). **v6.3.0:** `get_logs` بياخد `sortBy` ∈ `date · time · employee · type · order · orderName · result` + `sortDir` (`asc`/`desc`) — قايمة مقفولة، أي قيمة تانية = الافتراضي `timestamp DESC, id DESC` (نفس ترتيب قبل كده + كاسر تعادل). `limit` (١–١٠٠، افتراضي ١٠٠) / `offset` (≥ ٠) محروسين ضد `NaN`. التصدير والعدّ بيتجاهلوا الترتيب عن قصد |
 | `get_districts` | **v6.0.0** — من غير `cityId`: كل مدن بوسطة · مع `cityId`: مناطقها (`dropOffAvailability === true` فقط) |
 | `upload_re` | **v6.0.0** — 🔴 **بينشئ شحنات حقيقية بفلوس.** حارس الدورات → قراءة الأوردرات من شوبيفاي من جديد → إنشاء الشحنة (`type 25`/`30`) → كتابة S2 + التحقق → السجل. سقف الدفعة ٢٥ |
 | `cancel_re` | **v6.0.0** — إلغاء شحنة بالـ `trackingNumber`. الإلغاء **بيحرّر** الـ `uniqueBusinessReference` فإعادة الرفع بعد التصحيح شغّالة. **مابيرجّعش S2** |
-| `diag` | فحص ذاتي بدون كتابة (شوبيفاي · D1 · **بوسطة: المفتاح + عدد المدن والمناطق** · Origin) — مفيش قيم أسرار في الرد |
+| `diag` | فحص ذاتي بدون كتابة (شوبيفاي · D1 · **بوسطة: المفتاح + عدد المدن والمناطق** · Origin) — مفيش قيم أسرار في الرد. **v6.3.0:** مفاتيح جديدة `shopifyApp` و`shopifyApiVersion` (`{ ok, label, detail }` — اسم الـ Custom App · المطلوب مقابل الفعلي من هيدر `X-Shopify-API-Version`) + `throttleStatus` و`lastQueryCost` (معلومة) — المفاتيح القديمة زي ما هي، والواجهة الحالية مابتعرضش الجديد |
 | `get_config` | رقم نسخة الـ Worker — تستخدمه الواجهة لحارس نسخة الـ Worker (v4.1.0) |
 
 ## D1
@@ -236,13 +236,14 @@ git show 91c6027~1:3.33.html
 
 | المهارة | الإصدار وقت آخر تعديل |
 |---|---|
-| ecommoda-worker-builder | v3.7.0 |
+| ecommoda-worker-builder | v4.6.1 |
 | ecommoda-html-builder | v6.2.0 |
 | ecommoda-order-lifecycle | v1.18.0 (Rule 9 — شكل صف `metafields_change`؛ باقي الكود على v1.2.0) |
 | ecommoda-constants | v6.5.0 (§1 API Version فقط — باقي البنود ماتراجعتش) |
 | shopify-graphql-helper | v3.4.0 (بنود ترقية 2026-10 فقط §1B — باقي البنود ماتراجعتش) |
 
-آخر مطابقة: 27-12-2026 · `index.js` v6.2.0 (ترقية Shopify Admin API 2026-01 → 2026-10) · `index.html` v5.5.0
+آخر مطابقة: 28-12-2026 · `index.js` v6.3.0 (worker-builder v4.6.1 — البنود اللي بتنطبق على الـ Worker) · `index.html` v5.5.0
+✅ **v6.3.0 (28-12-2026) — worker-builder v3.7.0 → v4.6.1:** `check-log-values.mjs` v3.2 · حارس `WORKER_SECRET` الغايب · `getAccessToken` بـ `OAUTH_MAX_ATTEMPTS = 3` · `extensions.cost` في `shopifyGQL` · سطري Custom App/API version في `diag` · `parseInt` محروس + ترتيب server-side في `get_logs` · `MAX_BATCH = 1000` (= سقف `fetch_candidates`) على `check_export_duplicates`/`record_export`/`confirm_upload`/`record_manual_confirmation`. ⚠️ `shopifyGQL` هنا لسه النسخة القديمة (مفيش retry ولا رمي على `data: null`) — متسابة، مسجّلة في «مسائل مفتوحة».
 ✅ **v6.2.0 (27-12-2026) — Shopify Admin API 2026-01 → 2026-10:** `SHOPIFY_API_VERSION` بس. مستندات GraphQL كلها اتأكدت على schema 2026-10 بلا تعديل (`ExchangeLineItem.lineItems` متنقل من قبل). البصمة اتحدّثت لـ constants وgraphql-helper **في بنود الـ API version بس**.
 ✅ **v6.1.0 (14-12-2026) — شكل صف `metafields_change` موحَّد** (بلاغ ORDER-PRINTER-ZONE-REASSIGN-SOURCETOOL-ISSUE §7): `extra = { metafieldKey: 'status_2_r_e', newValue, workerTimestamp, sourceTool: 'bosta_exchange_export', jobType }`
 (كان `metafieldKey = 'custom.status_2_r_e'` ومن غير `newValue`). تعديل شكل صف بس — باقي بصمة المهارات فوق **ما اتراجعش** (بند «بصمة متأخرة» تحت لسه قايم). آخر صف من الأداة دي في D1 كان 13-09-2026 (من 15-09 الصفوف بتيجي من `Bosta-Orders-Upload` بنفس `sourceTool`)، والتصحيح للصفوف القديمة في `fix-bosta-exchange-export-mfshape.sql` بريبو `Bosta-Orders-Upload`.
@@ -262,6 +263,9 @@ v6.0.1 (22-09-2026): استبدال `check-log-values.mjs` بالنسخة الم
 
 ## مسائل مفتوحة
 
+- 🟡 **`shopifyGQL` هنا لسه النسخة القديمة (28-12-2026 · v6.3.0)** — مفيش retry على `THROTTLED`/5xx، ومفيش رمي لما الرد
+  يرجع `data: null` من غير `errors` (worker-builder Step 5A ①). v6.3.0 زوّدت التقاط التكلفة بس. الاستبدال بالنسخة القانونية
+  بيغيّر سلوك كل مسار كتابة (الرفع · S2)، فمتساب لقرار — والأداة أصلًا في التصفية (الإشعار فوق).
 - ✅ **رفع الاسترجاع/الاستبدال بالـ API — اتعمل 10-09-2026 (v6.0.0).** العقد
   كله (`type 25`/`30`) اتقاس حيًا على حساب EcomModa والتفاصيل في
   `PHASE2-LIVE-CHECKS.md` §٢ وفي «فخاخ الرفع المباشر» فوق. **الإكسيل اتساب
@@ -408,6 +412,6 @@ v6.0.1 (22-09-2026): استبدال `check-log-values.mjs` بالنسخة الم
   `clearResults()` لسه موجودة داخليًا (بتتنده عند تبديل نوع العملية/الدخول/
   الخروج) رغم حذف زرار "تنظيف" اللي كان بينده عليها.
 
-آخر تحديث: 27-12-2026 (v6.2.0 — ترقية Shopify Admin API لـ 2026-10) · 13-09-2026 (إشعار الدمج والتصفية)
+آخر تحديث: 28-12-2026 (v6.3.0 — مطابقة worker-builder v4.6.1: حارس السر · OAuth retry · queryCost · سطري diag · ترتيب وحراسة `get_logs` · `MAX_BATCH`) · 27-12-2026 (v6.2.0 — ترقية Shopify Admin API لـ 2026-10) · 13-09-2026 (إشعار الدمج والتصفية)
 
 </div>
