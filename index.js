@@ -1,7 +1,12 @@
 // ═══════════════════════════════════════════════════════════════
-// Bosta Return/Exchange Exporter — Worker v6.2.0
+// Bosta Return/Exchange Exporter — Worker v6.3.0
 // EcomModa Internal Tools
-// skills: worker-builder v4.5.0 · html-builder v6.2.0 · order-lifecycle v1.18.0 · constants v6.5.0 · shopify-graphql-helper v3.4.0 — 27-12-2026
+// skills: worker-builder v4.6.1 · html-builder v6.2.0 · order-lifecycle v1.18.0 · constants v6.5.0 · shopify-graphql-helper v3.4.0 — 28-12-2026
+// v6.3.0 (28-12-2026) — مطابقة worker-builder v4.6.1 (البنود الـ 🔴/🟡 اللي بتنطبق بس — صفر تغيير في الرفع/المطابقة/S2):
+//   • حارس WORKER_SECRET الغايب قبل فحص الـ Bearer (Step 8) · getAccessToken بـ OAUTH_MAX_ATTEMPTS = 3 (⑯ ②)
+//   • shopifyGQL بتلتقط extensions.cost (⑮) · diag فيه shopifyApp + shopifyApiVersion (⑨) + throttleStatus/lastQueryCost
+//   • get_logs: حراسة parseInt (Number.isFinite + clamp) + ترتيب server-side بـ sortBy/sortDir (قايمة بيضاء + كاسر تعادل؛ الافتراضي timestamp DESC, id DESC)
+//   • MAX_BATCH (= سقف fetch_candidates) على الـ endpoints اللي بتاخد orders[] (⑪ ②) · check-log-values.mjs → v3.2
 // v6.2.0 (27-12-2026) — ترقية Shopify Admin API 2026-01 → 2026-10 (`SHOPIFY_API_VERSION` بس). كل مستندات GraphQL (6) اتأكدت على schema 2026-10
 //   بلا تعديل (`exchangeLineItems.lineItems` متنقل من قبل) · فلتر الاكتشاف (status_2_r_e + courier) اتجرّب قراءة حية.
 // v6.1.0 (14-12-2026) — شكل صف `metafields_change` موحَّد: `metafieldKey = 'status_2_r_e'` (كان `custom.status_2_r_e`) + `newValue` + `workerTimestamp`
@@ -285,7 +290,7 @@
 // §CONSTANTS
 // ══════════════════════════════════════════════════════
 const TOOL_NAME = 'bosta_exchange_export';
-const WORKER_VERSION = '6.2.0';
+const WORKER_VERSION = '6.3.0';
 const SHOPIFY_API_VERSION = '2026-10';
 const LOG_EXPORT_MAX = 2000;
 
@@ -390,6 +395,21 @@ const PROVINCE_BY_CODE = new Map(PROVINCE_TABLE.map((r) => [r.code.toUpperCase()
 
 const DISCOVERY_PAGE_SIZE = 100;
 const DISCOVERY_MAX_PAGES = 10;
+// ② of the three-cap chain (worker-builder ⑪) for the endpoints that take
+// `orders[]` (check_export_duplicates · record_export · confirm_upload ·
+// record_manual_confirmation). Source of the number: the page only ever sends
+// rows it got from ONE fetch_candidates call (state.orders is replaced on every
+// scan), and fetch_candidates can never return more than
+// DISCOVERY_PAGE_SIZE × DISCOVERY_MAX_PAGES = 1000. So no legitimate request is
+// ever refused — the cap only stops a pasted/forged array from turning into
+// hundreds of Shopify writes that the browser abandons halfway.
+// (upload_re keeps its own, tighter MAX_UPLOAD_BATCH = 25.)
+const MAX_BATCH = DISCOVERY_PAGE_SIZE * DISCOVERY_MAX_PAGES;
+function tooBigBatch(orders, request) {
+  return orders.length > MAX_BATCH
+    ? json({ ok: false, error: `الدفعة أكبر من الحد (${orders.length} من ${MAX_BATCH}) — قسّمها` }, 400, request)
+    : null;
+}
 // Lowered from 50 in v5.2.0 — every order now also carries its return cycles'
 // scalars, so the per-query cost roughly doubled.
 const DETAILS_BATCH_SIZE = 25;
@@ -745,12 +765,34 @@ async function getLogs(db, {
   search    = null,
   limit     = 100,
   offset    = 0,
+  sortBy    = null,
+  sortDir   = null,
 } = {}) {
   const { sql: where, b } = buildLogFilterSQL({ tool, employees, types, search });
-  const sql = `SELECT * FROM logs ${where} ORDER BY timestamp DESC LIMIT ? OFFSET ?`;
+  const sql = `SELECT * FROM logs ${where}${orderByClause(sortBy, sortDir)} LIMIT ? OFFSET ?`;
   b.push(Math.min(limit, 100), offset);
 
   return (await db.prepare(sql).bind(...b).all()).results;
+}
+
+// v6.3.0 — server-side sort (worker-builder shared-functions.md · orderByClause).
+// ⚠️ CLOSED list — the value comes from the client and is pasted into the SQL
+//    text (ORDER BY can't be bound). Anything outside it falls back to the
+//    default with no error. Keys match the log table's `data-sort-key` in
+//    index.html (date · time · type · order) + the canonical ones.
+// Default (no sortBy) = `timestamp DESC, id DESC` — same order as before, with
+// a deterministic tie-breaker so a row can't jump pages or vanish between pages.
+const LOG_SORT_COLUMNS = {
+  date: 'timestamp', time: 'timestamp', employee: 'employee', type: 'type',
+  order: 'order_name', orderName: 'order_name',
+  result: `json_extract(extra, '$.result')`,
+};
+
+function orderByClause(sortBy, sortDir) {
+  const col = LOG_SORT_COLUMNS[String(sortBy || '')] || 'timestamp';
+  const dir = String(sortDir || '').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+  return col === 'timestamp' ? ` ORDER BY timestamp ${dir}, id ${dir}`
+                             : ` ORDER BY ${col} ${dir}, timestamp DESC, id DESC`;
 }
 
 // getLogsCount — call in parallel with getLogs() for pagination UI.
@@ -897,25 +939,47 @@ async function findExportDuplicateStats(db, orders) {
 // ══════════════════════════════════════════════════════
 // §SHOPIFY
 // ══════════════════════════════════════════════════════
+// ⚠️ التوكن مشترك بين كل Workers الستاك (نفس الـ Custom App) — فشل OAuth عابر
+//    لازم يتعافى بدل ما يتحوّل لفشل كامل. → worker-builder Step 5A ⑯ ②
+//    (`OAUTH_MAX_ATTEMPTS` اسم مقصود — وصفة الجرد `W-oauth-no-retry` بتدوّر عليه.)
+const OAUTH_MAX_ATTEMPTS = 3;
+
 async function getAccessToken(env) {
-  const resp = await fetch(`https://${env.SHOP_DOMAIN}/admin/oauth/access_token`, {
-    method:  'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify({
-      client_id:     env.CLIENT_ID,
-      client_secret: env.CLIENT_SECRET,
-      grant_type:    'client_credentials',
-    }),
-  });
-
-  if (!resp.ok) throw new Error(`OAuth failed: ${resp.status}`);
-
-  const data = await resp.json();
-  if (!data.access_token) throw new Error('No access_token in OAuth response');
-  return data.access_token;
+  let lastErr = null;
+  for (let attempt = 1; attempt <= OAUTH_MAX_ATTEMPTS; attempt++) {
+    try {
+      const resp = await fetch(`https://${env.SHOP_DOMAIN}/admin/oauth/access_token`, {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({
+          client_id:     env.CLIENT_ID,
+          client_secret: env.CLIENT_SECRET,
+          grant_type:    'client_credentials',
+        }),
+      });
+      if (!resp.ok) {
+        const retriable = resp.status === 429 || resp.status >= 500;
+        lastErr = new Error(`OAuth failed: ${resp.status}`);
+        if (retriable && attempt < OAUTH_MAX_ATTEMPTS) { await new Promise(r => setTimeout(r, 700 * attempt)); continue; }
+        throw lastErr;
+      }
+      const data = await resp.json();
+      if (!data.access_token) throw new Error('No access_token in OAuth response');
+      return data.access_token;
+    } catch (e) {
+      lastErr = e;
+      if (attempt < OAUTH_MAX_ATTEMPTS) { await new Promise(r => setTimeout(r, 400 * attempt)); continue; }
+      throw lastErr;
+    }
+  }
+  throw lastErr || new Error('OAuth: فشل غير معروف');
 }
 
-async function shopifyGQL(env, token, query, variables = {}) {
+// ⑮ — الرصيد المتبقي (throttleStatus) وتكلفة النداء (actualQueryCost) رقمان مختلفان.
+// للقياس بس (diag) — صفر اعتماد من الواجهة. `opName`/`costLog` اختياريين.
+let _lastThrottle = null, _lastQueryCost = null;
+
+async function shopifyGQL(env, token, query, variables = {}, opName = 'shopify', costLog = null) {
   const resp = await fetch(
     `https://${env.SHOP_DOMAIN}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`,
     {
@@ -937,7 +1001,45 @@ async function shopifyGQL(env, token, query, variables = {}) {
     throw new Error(`GraphQL error: ${data.errors.map(e => e.message).join(' | ')}`);
   }
 
+  if (data.extensions?.cost) {
+    const c = data.extensions.cost;
+    if (c.throttleStatus) _lastThrottle = c.throttleStatus;
+    _lastQueryCost = { op: opName, requested: c.requestedQueryCost ?? null, actual: c.actualQueryCost ?? null };
+    if (costLog) costLog.push({ op: opName, requested: c.requestedQueryCost ?? null, actual: c.actualQueryCost ?? null });
+  }
+
   return data;
+}
+
+// ─── §DIAG::shopifyApp — سطرين إلزاميين في `?action=diag` (worker-builder Step 5A ⑨) ───
+// ① أنهي Custom App الـ Worker واخد منه صلاحياته ② الإصدار المطلوب ↔ اللي شوبيفاي نفّذت بيه فعلًا.
+// مستقلة بنداءها: مابتحتاجش تعديل في `shopifyGQL`، ومابترميش — الفشل سطر أحمر لوحده.
+// منسوخة كما هي من `templates/worker-skeleton.js` — والإصدار من نفس ثابت `SHOPIFY_API_VERSION`.
+async function diagShopifyApp(env, token, apiVersion) {
+  const A = 'تطبيق شوبيفاي (Custom App)', V = 'شوبيفاي API version';
+  try {
+    const resp = await fetch(`https://${env.SHOP_DOMAIN}/admin/api/${apiVersion}/graphql.json`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': token },
+      body: JSON.stringify({ query: '{ currentAppInstallation { app { title apiKey } } }' }),
+    });
+    const served = resp.headers.get('X-Shopify-API-Version');
+    const version = {
+      ok: served === apiVersion, label: V,
+      detail: served
+        ? `المطلوب ${apiVersion} · الفعلي ${served}` + (served === apiVersion ? '' : ' — الأداة شغّالة على إصدار غير المكتوب في الكود')
+        : `المطلوب ${apiVersion} · شوبيفاي ما رجّعتش الهيدر X-Shopify-API-Version`,
+    };
+    const data = await resp.json().catch(() => null);
+    const app = data?.data?.currentAppInstallation?.app;
+    const why = data?.errors?.map?.(e => e.message).join(' | ') || `HTTP ${resp.status}`;
+    return [
+      { ok: !!app?.title, label: A, detail: app?.title ? `${app.title} · Client ID ${app.apiKey}` : `تعذّر — ${why}` },
+      version,
+    ];
+  } catch (e) {
+    return [{ ok: false, label: A, detail: e.message }, { ok: false, label: V, detail: `المطلوب ${apiVersion} · ${e.message}` }];
+  }
 }
 
 // ─── §SHOPIFY::returnCycles ───
@@ -2581,7 +2683,14 @@ export default {
       return new Response(null, { status: 204, headers: getCORS(request) });
     }
 
-    // 2. WORKER_SECRET check — always second
+    // 2. Missing-secret guard — before the auth check (worker-builder Step 8).
+    //    Without it a missing WORKER_SECRET turns the check below into the
+    //    literal "Bearer undefined" — i.e. protection OFF instead of all-401.
+    if (typeof env.WORKER_SECRET !== 'string' || !env.WORKER_SECRET.trim()) {
+      return json({ ok: false, error: 'WORKER_SECRET غير مضبوط على الـ Worker', step: 'env' }, 500, request);
+    }
+
+    // 3. WORKER_SECRET check
     const auth = request.headers.get('Authorization');
     if (!auth || auth !== `Bearer ${env.WORKER_SECRET}`) {
       return json({ ok: false, error: 'Unauthorized' }, 401, request);
@@ -2711,6 +2820,8 @@ export default {
 
         if (!employee) return json({ ok: false, error: 'employee مطلوب' }, 400, request);
         if (!orders.length) return json({ ok: false, error: 'لا توجد أوردرات للتأكيد اليدوي' }, 400, request);
+        const tooBig = tooBigBatch(orders, request);   // ⑪ ② MAX_BATCH
+        if (tooBig) return tooBig;
 
         const now = new Date().toISOString();
         await writeLogsBatch(env.DB, orders.map((order) => ({
@@ -2747,6 +2858,8 @@ export default {
         const orders = normalizeOrderPayload(body.orders);
 
         if (!orders.length) return json({ ok: false, error: 'لا توجد أوردرات لفحص التكرار' }, 400, request);
+        const tooBig = tooBigBatch(orders, request);   // ⑪ ② MAX_BATCH
+        if (tooBig) return tooBig;
 
         const duplicates = await findExportDuplicateStats(env.DB, orders);
 
@@ -2768,6 +2881,8 @@ export default {
 
         if (!employee) return json({ ok: false, error: 'employee مطلوب' }, 400, request);
         if (!orders.length) return json({ ok: false, error: 'لا توجد أوردرات للتسجيل' }, 400, request);
+        const tooBig = tooBigBatch(orders, request);   // ⑪ ② MAX_BATCH
+        if (tooBig) return tooBig;
 
         const duplicateMap = await findExportDuplicateStats(env.DB, orders);
         const blocked = Object.keys(duplicateMap);
@@ -2828,6 +2943,8 @@ export default {
 
         if (!employee) return json({ ok: false, error: 'employee مطلوب' }, 400, request);
         if (!orders.length) return json({ ok: false, error: 'لا توجد أوردرات للتأكيد' }, 400, request);
+        const tooBig = tooBigBatch(orders, request);   // ⑪ ② MAX_BATCH
+        if (tooBig) return tooBig;
 
         const token = await getAccessToken(env);
 
@@ -3244,9 +3361,15 @@ export default {
         const employees = csvParam(url, 'employees');
         const types     = csvParam(url, 'types');
         const search    = url.searchParams.get('search') || null;
-        const limit     = Math.min(parseInt(url.searchParams.get('limit')  || '100', 10), 100);
-        const offset    = Math.max(parseInt(url.searchParams.get('offset') || '0', 10),    0);
-        const entries   = await getLogs(env.DB, { tool: TOOL_NAME, employees, types, search, limit, offset });
+        // v6.3.0 — parseInt('abc') → NaN → reached D1 as a bind and came back as
+        // an opaque error. Same default (100 / 0) and same max (100).
+        const limitRaw  = parseInt(url.searchParams.get('limit')  || '100', 10);
+        const offsetRaw = parseInt(url.searchParams.get('offset') || '0', 10);
+        const limit     = Number.isFinite(limitRaw)  ? Math.min(Math.max(limitRaw, 1), 100) : 100;
+        const offset    = Number.isFinite(offsetRaw) ? Math.max(offsetRaw, 0) : 0;
+        const sortBy    = url.searchParams.get('sortBy');    // optional — closed list in LOG_SORT_COLUMNS
+        const sortDir   = url.searchParams.get('sortDir');
+        const entries   = await getLogs(env.DB, { tool: TOOL_NAME, employees, types, search, limit, offset, sortBy, sortDir });
         return json({ ok: true, entries }, 200, request);
       }
 
@@ -3272,10 +3395,16 @@ export default {
         const envKeys = Object.keys(env).map((key) => ({ key, length: String(env[key] ?? '').length }));
 
         let shopify = { ok: false, error: null, scopes: null };
+        // v6.3.0 — worker-builder v4.6.0 · Step 5A ⑨: which Custom App + requested vs
+        // served API version (X-Shopify-API-Version). Same SHOPIFY_API_VERSION constant
+        // as shopifyGQL. Added as NEW keys — the existing keys keep their shape.
+        let shopifyApp = { ok: false, label: 'تطبيق شوبيفاي (Custom App)', detail: 'تعذّر — مفيش توكن OAuth' };
+        let shopifyApiVersion = { ok: false, label: 'شوبيفاي API version', detail: `المطلوب ${SHOPIFY_API_VERSION} · تعذّر — مفيش توكن OAuth` };
         try {
           const token = await getAccessToken(env);
-          const data = await shopifyGQL(env, token, `{ currentAppInstallation { accessScopes { handle } } }`);
+          const data = await shopifyGQL(env, token, `{ currentAppInstallation { accessScopes { handle } } }`, {}, 'diag:scopes');
           shopify = { ok: true, error: null, scopes: (data?.data?.currentAppInstallation?.accessScopes || []).map((s) => s.handle) };
+          [shopifyApp, shopifyApiVersion] = await diagShopifyApp(env, token, SHOPIFY_API_VERSION);
         } catch (e) {
           shopify = { ok: false, error: e.message, scopes: null };
         }
@@ -3310,6 +3439,11 @@ export default {
           workerVersion: WORKER_VERSION,
           envKeys,
           shopify,
+          shopifyApp,
+          shopifyApiVersion,
+          // ⑮ info only (no verdict): remaining budget vs what the last call cost
+          throttleStatus: _lastThrottle,
+          lastQueryCost: _lastQueryCost,
           d1,
           bosta,
           bostaTypes: BOSTA_TYPE_BY_JOB,
