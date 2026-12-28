@@ -47,7 +47,7 @@
 
 **بتعمل إيه:** فحص أوردرات الاسترجاع/الاستبدال الجاهزة لبوسطة، و**رفعها على بوسطة مباشرةً بالـ API** (v6.0.0) — بتنشئ الشحنة وبتحدّث S2 (`custom.status_2_r_e`) في نفس النداء. تصدير Excel لسه موجود كخطة بديلة.
 **مين بيستخدمها:** المخزن
-**الإصدار:** Worker `v6.3.0` · الواجهة `v6.0.0`
+**الإصدار:** Worker `v6.3.0` · الواجهة `v6.1.0`
 
 ## الروابط
 
@@ -237,12 +237,21 @@ git show 91c6027~1:3.33.html
 | المهارة | الإصدار وقت آخر تعديل |
 |---|---|
 | ecommoda-worker-builder | v4.6.1 |
-| ecommoda-html-builder | v6.2.0 |
+| ecommoda-html-builder | v10.7.0 (الواجهة v6.1.0 — جدول «الأوردرات الجاهزة» لسه على الشكل القديم، تحت) |
 | ecommoda-order-lifecycle | v1.18.0 (Rule 9 — شكل صف `metafields_change`؛ باقي الكود على v1.2.0) |
 | ecommoda-constants | v6.5.0 (§1 API Version فقط — باقي البنود ماتراجعتش) |
 | shopify-graphql-helper | v3.4.0 (بنود ترقية 2026-10 فقط §1B — باقي البنود ماتراجعتش) |
 
-آخر مطابقة: 28-12-2026 · `index.js` v6.3.0 (worker-builder v4.6.1 — البنود اللي بتنطبق على الـ Worker) · `index.html` v5.5.0
+آخر مطابقة: 28-12-2026 · `index.js` v6.3.0 (worker-builder v4.6.1 — البنود اللي بتنطبق على الـ Worker) · `index.html` v6.1.0 (html-builder v10.7.0 · محرّك الجدول `EcoTable` v1.0.0 للسجل)
+✅ **الواجهة v6.1.0 (28-12-2026) — html-builder v6.2.0 → v10.7.0:** صفر تعديل Worker · `MIN_WORKER_VERSION` زي ما هي (`6.0.0`) · صفر قيمة D1 · **جسم `upload_re`/`cancel_re`/`confirm_upload`/`record_export` ما اتغيّرش** (اتقارن بـ jsdom على الصفحة القديمة والجديدة: نفس البايتات).
+- **سجل العمليات على `EcoTable` (server):** نفس `get_logs` (`types` · `employees` · `search` · `limit/offset`) + `sortBy/sortDir` بمفاتيح `LOG_SORT_COLUMNS` (كان بيرتّب الصفحة المحمّلة بس). فلتر موظف جديد من نفس `get_employees`. التاريخ ترتيب بس — الـ Worker مافيهوش فلتر تاريخ للسجل.
+- **🔴 التوقيت:** `toCairo()`/`cairoNow()` (+3 ثابتة) اتشالوا → `cairoParts()` (constants §13) في العرض والتصدير واسم الملف.
+- **🔴 قص الجدول:** `.tbl-body-wrap` كان `max-height:4000px; overflow:hidden` على جدول الأوردرات (لحد ١٠٠٠ صف) → `grid-template-rows` (Standards #46).
+- **الدخول = القالب (#58/#59)** بنفس النداءات بالحرف — والمستخدم الجديد لسه بيدخل بعد `register_pin` من غير `verify_employee` (زي ما كان). «اختيار سريع» بمفتاح `bosta_exchange_export_recent_users`. **خروج تلقائي 60 د (#52)** متقفل طول ما فيه كتابة شغّالة أو تحميل.
+- **الإعدادات (#28/#54):** السر بس — `WORKER_URL` ثابت، والسر لسه في `CFG_KEY` نفسه. فحص النظام بالعرض الموحّد (#55) بمحوّل من شكل رد الـ Worker. التوست بالأنواع الأربعة (#41) · `esc()` · توكنز القالب (`#4b5563` · مفيش IBM Plex · صفر hex حرفي).
+- **مهلة ٩٠ ث على القراءة بس.** `upload_re` · `cancel_re` · `confirm_upload` · `record_export` · `record_manual_confirmation` **من غير مهلة عن قصد** — قطع النداء مابيوقّفش الـ Worker، وإعادة الرفع = شحنة بفلوس.
+- ⚪ **متساب عن قصد:** جدول «الأوردرات الجاهزة» (قسم فلاتر فوق الجدول · وصفة `S47`) ما اتنقلش لـ `EcoTable` — تحديده هو اللي بيتبعت في `upload_re` (شحنات بفلوس) و`record_export`/`confirm_upload`، والأداة في التصفية (الإشعار فوق: «تفضل شغّالة زي ما هي»). يتنقل بس لو الأداة رجعت تتطوّر.
+- ⚠️ ما اتشغّلش `checkTables()` (مفيش متصفح). اتشغّل: Step 9 · `css-check` ✅ · `js-undef-check` ✅ · `node --check` · `sync --check` ✅ · `tests/*.cjs` ✅ · jsdom بـ Worker وهمي (دخول · مستخدم جديد · رفع · سجل · فلتر · ترتيب · تصدير · فحص · خروج يدوي وتلقائي — صفر أخطاء).
 ✅ **v6.3.0 (28-12-2026) — worker-builder v3.7.0 → v4.6.1:** `check-log-values.mjs` v3.2 · حارس `WORKER_SECRET` الغايب · `getAccessToken` بـ `OAUTH_MAX_ATTEMPTS = 3` · `extensions.cost` في `shopifyGQL` · سطري Custom App/API version في `diag` · `parseInt` محروس + ترتيب server-side في `get_logs` · `MAX_BATCH = 1000` (= سقف `fetch_candidates`) على `check_export_duplicates`/`record_export`/`confirm_upload`/`record_manual_confirmation`. ⚠️ `shopifyGQL` هنا لسه النسخة القديمة (مفيش retry ولا رمي على `data: null`) — متسابة، مسجّلة في «مسائل مفتوحة».
 ✅ **v6.2.0 (27-12-2026) — Shopify Admin API 2026-01 → 2026-10:** `SHOPIFY_API_VERSION` بس. مستندات GraphQL كلها اتأكدت على schema 2026-10 بلا تعديل (`ExchangeLineItem.lineItems` متنقل من قبل). البصمة اتحدّثت لـ constants وgraphql-helper **في بنود الـ API version بس**.
 ✅ **v6.1.0 (14-12-2026) — شكل صف `metafields_change` موحَّد** (بلاغ ORDER-PRINTER-ZONE-REASSIGN-SOURCETOOL-ISSUE §7): `extra = { metafieldKey: 'status_2_r_e', newValue, workerTimestamp, sourceTool: 'bosta_exchange_export', jobType }`
